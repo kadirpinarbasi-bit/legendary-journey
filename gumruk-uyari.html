@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gümrük Uyarı Sistemi</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; background: #0f0f13; color: #fff; min-height: 100vh; }
+#app { max-width: 420px; margin: 0 auto; padding: 20px; }
+h1 { font-size: 18px; font-weight: 600; text-align: center; margin-bottom: 4px; color: #fff; }
+.subtitle { font-size: 13px; color: #888; text-align: center; margin-bottom: 16px; }
+
+#status-card {
+  border-radius: 16px;
+  border: 1px solid #2a2a2a;
+  background: #1a1a1f;
+  padding: 20px;
+  text-align: center;
+  margin-bottom: 12px;
+  transition: border-color 0.3s;
+}
+#status-icon { font-size: 48px; margin-bottom: 8px; }
+#status-text { font-size: 20px; font-weight: 600; }
+#status-sub { font-size: 13px; color: #888; margin-top: 4px; }
+
+#video-wrap {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #000;
+  margin-bottom: 12px;
+  display: none;
+}
+video { width: 100%; display: block; }
+canvas { display: none; }
+#overlay {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  border-radius: 16px;
+  pointer-events: none;
+  border: 4px solid transparent;
+  transition: border-color 0.2s;
+}
+#motion-bar-wrap {
+  padding: 10px 16px 8px;
+  background: rgba(0,0,0,0.7);
+  position: absolute; bottom: 0; left: 0; right: 0;
+}
+#motion-label { font-size: 12px; color: #ccc; margin-bottom: 4px; }
+#motion-bar-bg { background: rgba(255,255,255,0.15); border-radius: 4px; height: 8px; }
+#motion-bar { height: 8px; border-radius: 4px; background: #1D9E75; width: 0%; transition: width 0.15s, background 0.15s; }
+
+#controls { display: flex; gap: 10px; margin-bottom: 12px; }
+#startBtn, #stopBtn {
+  flex: 1; padding: 16px; border-radius: 12px;
+  font-size: 16px; font-weight: 600; cursor: pointer; border: none;
+}
+#startBtn { background: #1D9E75; color: #fff; }
+#startBtn:active { background: #0F6E56; }
+#stopBtn { background: #2a2a2a; color: #fff; display: none; }
+#stopBtn:active { background: #3a3a3a; }
+
+#settings {
+  border-radius: 16px;
+  border: 1px solid #2a2a2a;
+  background: #1a1a1f;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.setting-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.setting-row:last-child { margin-bottom: 0; }
+.setting-row label { font-size: 14px; color: #aaa; flex: 1; }
+.setting-row input[type=range] { width: 100px; accent-color: #1D9E75; }
+.setting-row span { font-size: 14px; font-weight: 600; min-width: 40px; text-align: right; color: #fff; }
+
+#alarm-overlay {
+  display: none;
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(216,90,48,0.95);
+  z-index: 999;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+#alarm-overlay.active { display: flex; }
+#alarm-icon { font-size: 90px; animation: pulse 0.4s infinite alternate; }
+#alarm-msg { font-size: 32px; font-weight: 700; color: #fff; margin-top: 20px; text-align: center; }
+#alarm-sub { font-size: 17px; color: rgba(255,255,255,0.85); margin-top: 10px; }
+#alarm-dismiss {
+  margin-top: 40px; padding: 16px 48px;
+  border-radius: 16px; background: #fff;
+  color: #D85A30; font-size: 18px; font-weight: 700;
+  border: none; cursor: pointer;
+}
+@keyframes pulse { from { transform: scale(1); } to { transform: scale(1.2); } }
+@keyframes blink { 0%,100% { background: rgba(216,90,48,0.95); } 50% { background: rgba(255,50,0,1); } }
+#alarm-overlay.active { animation: blink 0.5s infinite; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>🚛 Gümrük Uyarı Sistemi</h1>
+  <p class="subtitle">Öndeki araç ilerleyince seni uyandırır</p>
+
+  <div id="status-card">
+    <div id="status-icon">🛑</div>
+    <div id="status-text">Beklemede</div>
+    <div id="status-sub">Başlatmak için butona bas</div>
+  </div>
+
+  <div id="video-wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div id="overlay"></div>
+    <div id="motion-bar-wrap">
+      <div id="motion-label">Hareket seviyesi: <span id="motion-pct">0</span>%</div>
+      <div id="motion-bar-bg"><div id="motion-bar"></div></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button id="startBtn" onclick="startApp()">▶ İzlemeye Başla</button>
+    <button id="stopBtn" onclick="stopApp()">⏹ Durdur</button>
+  </div>
+
+  <div id="settings">
+    <div class="setting-row">
+      <label>🎯 Hassasiyet</label>
+      <input type="range" id="sensitivity" min="1" max="10" value="5" step="1"
+        oninput="document.getElementById('sensVal').textContent=this.value">
+      <span id="sensVal">5</span>
+    </div>
+    <div class="setting-row">
+      <label>⏱ Alarm süresi</label>
+      <input type="range" id="alarmDur" min="5" max="60" value="15" step="5"
+        oninput="document.getElementById('durVal').textContent=this.value+'sn'">
+      <span id="durVal">15sn</span>
+    </div>
+  </div>
+</div>
+
+<div id="alarm-overlay" onclick="dismissAlarm()">
+  <div id="alarm-icon">🚨</div>
+  <div id="alarm-msg">ARAÇ İLERLEDİ!</div>
+  <div id="alarm-sub">Öndeki araç hareket etti — sıra yürüyor!</div>
+  <button id="alarm-dismiss" onclick="dismissAlarm()">✓ Tamam, Gördüm</button>
+</div>
+
+<script>
+let stream = null;
+let animFrame = null;
+let prevData = null;
+let alarmActive = false;
+let alarmTimeout = null;
+let audioCtx = null;
+let alarmInterval = null;
+let motionCooldown = false;
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function setStatus(icon, text, sub, borderColor) {
+  document.getElementById('status-icon').textContent = icon;
+  document.getElementById('status-text').textContent = text;
+  document.getElementById('status-sub').textContent = sub;
+  document.getElementById('status-card').style.borderColor = borderColor || '#2a2a2a';
+}
+
+async function startApp() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    document.getElementById('video-wrap').style.display = 'block';
+    document.getElementById('startBtn').style.display = 'none';
+    document.getElementById('stopBtn').style.display = 'block';
+    setStatus('👁️', 'İzleniyor', 'Öndeki araç takip ediliyor...', '#1D9E75');
+
+    video.onloadedmetadata = () => {
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      detectLoop();
+    };
+  } catch(e) {
+    setStatus('❌', 'Kamera Erişimi Yok', 'Tarayıcı ayarlarından kamera iznini aç', '#D85A30');
+  }
+}
+
+function stopApp() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+  prevData = null;
+  document.getElementById('video-wrap').style.display = 'none';
+  document.getElementById('startBtn').style.display = 'block';
+  document.getElementById('stopBtn').style.display = 'none';
+  document.getElementById('motion-bar').style.width = '0%';
+  document.getElementById('motion-pct').textContent = '0';
+  setStatus('🛑', 'Beklemede', 'Başlatmak için butona bas', '');
+  dismissAlarm();
+}
+
+function detectLoop() {
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+  if (prevData) {
+    const sensitivity = 11 - parseInt(document.getElementById('sensitivity').value);
+    const threshold = sensitivity * 12;
+    let changed = 0;
+    const total = frame.data.length / 4;
+
+    for (let i = 0; i < frame.data.length; i += 16) {
+      const dr = Math.abs(frame.data[i]   - prevData[i]);
+      const dg = Math.abs(frame.data[i+1] - prevData[i+1]);
+      const db = Math.abs(frame.data[i+2] - prevData[i+2]);
+      if (dr + dg + db > threshold) changed++;
+    }
+
+    const pct = Math.min(100, Math.round((changed / (total / 4)) * 100 * 6));
+    document.getElementById('motion-bar').style.width = pct + '%';
+    document.getElementById('motion-pct').textContent = pct;
+    document.getElementById('motion-bar').style.background =
+      pct > 30 ? '#D85A30' : pct > 12 ? '#BA7517' : '#1D9E75';
+    document.getElementById('overlay').style.borderColor =
+      pct > 30 ? '#D85A30' : 'transparent';
+
+    if (pct > 30 && !alarmActive && !motionCooldown) {
+      triggerAlarm();
+    }
+  }
+
+  prevData = frame.data.slice();
+  animFrame = requestAnimationFrame(detectLoop);
+}
+
+function triggerAlarm() {
+  alarmActive = true;
+  motionCooldown = true;
+  document.getElementById('alarm-overlay').classList.add('active');
+  setStatus('🚨', 'ARAÇ İLERLEDİ!', 'Alarm çalıyor — ekrana dokun', '#D85A30');
+
+  // Sesli alarm
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    alarmInterval = setInterval(() => {
+      if (!alarmActive) return;
+      [880, 660, 880, 440].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.type = 'square';
+        osc.frequency.value = freq;
+        const t = audioCtx.currentTime + i * 0.12;
+        gain.gain.setValueAtTime(0.35, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+        osc.start(t);
+        osc.stop(t + 0.11);
+      });
+    }, 600);
+  } catch(e) {}
+
+  // Titreşim
+  try {
+    if (navigator.vibrate) navigator.vibrate([500, 200, 500, 200, 500, 200, 500]);
+  } catch(e) {}
+
+  const dur = parseInt(document.getElementById('alarmDur').value) * 1000;
+  alarmTimeout = setTimeout(dismissAlarm, dur);
+}
+
+function dismissAlarm() {
+  alarmActive = false;
+  document.getElementById('alarm-overlay').classList.remove('active');
+  if (alarmInterval) { clearInterval(alarmInterval); alarmInterval = null; }
+  if (alarmTimeout) { clearTimeout(alarmTimeout); alarmTimeout = null; }
+  if (audioCtx) { try { audioCtx.close(); } catch(e) {} audioCtx = null; }
+  if (stream) setStatus('👁️', 'İzleniyor', 'Öndeki araç takip ediliyor...', '#1D9E75');
+  setTimeout(() => { motionCooldown = false; }, 5000);
+}
+</script>
+</body>
+</html>
